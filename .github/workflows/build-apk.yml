@@ -50,6 +50,11 @@ jobs:
           SDK=$HOME/.buildozer/android/platform/android-sdk
           SDKM=$(find "$SDK" -name sdkmanager -type f 2>/dev/null | head -1)
           yes | "$SDKM" --sdk_root="$SDK" "build-tools;35.0.0"
+      - name: Install build-tools 38.0.0-rc1
+        run: |
+          SDK=$HOME/.buildozer/android/platform/android-sdk
+          SDKM=$(find "$SDK" -name sdkmanager -type f 2>/dev/null | head -1)
+          yes | "$SDKM" --sdk_root="$SDK" "build-tools;38.0.0-rc1"
       - name: Build APK
         run: buildozer android debug
       - name: Release APK
