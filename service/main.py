@@ -29,6 +29,12 @@
 #     writes listener_error.txt for the app to report.
 #   * If the phone reboots, the service starts again the next time
 #     the app is opened (there is no boot receiver).
+#   * v3.0: the service only DETECTS the wake word — it does not
+#     decide who spoke it. The app verifies the voice (voice_lock)
+#     after the wake, before taking any order. A recording of the
+#     owner saying "Jarvis" will still wake the app; the random-word
+#     challenge before sensitive actions is what stops a recording
+#     from doing anything with it.
 #
 # No Kivy here — this process has no UI. Only stdlib + pyjnius +
 # android_stt (which is jnius-only when given a `post` function).
