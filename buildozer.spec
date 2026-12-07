@@ -1,6 +1,13 @@
-# Buildozer spec - J.A.R.V.I.S. Android app v2.1
+# Buildozer spec - J.A.R.V.I.S. Android app v3.0
 # Build with:  buildozer android debug
-# The APK lands in:  bin/jarvis-2.1-arm64-v8a-debug.apk
+# The APK lands in:  bin/jarvis-3.0-arm64-v8a-debug.apk
+#
+# v3.0 (2026-12-07): secure voice-locked build. New module voice_lock.py
+# (stdlib only — no new requirements): on-phone "Hey Jarvis" x10
+# enrollment, owner-only voice check, random-word liveness challenge,
+# PIN backup. Exact-contact calls/texts, any-language SMS (Gemini
+# translation + spoken "yes" before sending), WhatsApp pre-fill only.
+# Voice forced deeper (pitch 0.85 / 0.75), STT confidence logging.
 #
 # v2.1 (2026-11-18): male voice fix (android_tts scoring), working
 # microphone (runtime permissions + android_stt SpeechRecognizer),
@@ -29,7 +36,7 @@ package.name = jarvis
 package.domain = org.jarvis
 source.dir = .
 source.include_exts = py,png,jpg,kv,atlas
-version = 2.1
+version = 3.0
 requirements = python3,kivy,plyer,android,pyjnius
 # Local p4a recipe override (./p4a-recipes/kivy/): drops `requests` from
 # Kivy's python_depends — see that file's header comment for why.
