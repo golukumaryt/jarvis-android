@@ -155,8 +155,13 @@ class _AndroidTTS:
 
     def _pick_male_voice(self):
         """Pick the best-scoring male UK voice; fall back to a deeper
-        pitch on a plain UK voice when no male voice can be found."""
-        pitch = 0.95
+        pitch on a plain UK voice when no male voice can be found.
+
+        v3.0: the pitch is forced lower in both cases (0.85 for a
+        male voice, 0.75 when no male voice could be identified) —
+        v2.1's 0.95 pitch still sounded too light on some phones,
+        which is part of why the user reported a girl voice."""
+        pitch = 0.85
         try:
             voices = self._tts.getVoices()
             if voices is None:
@@ -198,8 +203,8 @@ class _AndroidTTS:
                 self._tts.setVoice(first_uk)
                 self._voice_name = str(first_uk.getName())
                 self._male_found = False
-                pitch = 0.8
-                _log("no male voice found, using %s at pitch 0.8"
+                pitch = 0.75
+                _log("no male voice found, using %s at pitch 0.75"
                      % self._voice_name)
         except Exception:
             pass

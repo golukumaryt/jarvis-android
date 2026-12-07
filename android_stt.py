@@ -137,10 +137,29 @@ if _HAVE_JNIUS:
             except Exception:
                 return []
 
+        def _confidence(self, results):
+            """Speech confidence scores (0..1 per result), if the
+            recognizer provides them. v3.0: used as a diagnostic —
+            very low confidence on a wake word is one more reason to
+            run the liveness challenge. A high score proves nothing
+            about live vs recorded speech, and the app never treats
+            it as proof."""
+            try:
+                SpeechRecognizer = autoclass(
+                    "android.speech.SpeechRecognizer")
+                arr = results.getFloatArray(
+                    SpeechRecognizer.CONFIDENCE_SCORES)
+                if arr is None:
+                    return None
+                return [float(arr[i]) for i in range(len(arr))]
+            except Exception:
+                return None
+
         @java_method("(Landroid/os/Bundle;)V")
         def onResults(self, results):
             try:
-                self._owner._on_results(self._results_list(results))
+                self._owner._on_results(self._results_list(results),
+                                        self._confidence(results))
             except Exception:
                 pass
 
@@ -225,6 +244,9 @@ class SpeechInput:
         self._on_status = None
         self._active = False
         self._cancelled = False
+        # v3.0: confidence (0..1) of the last result, or None when the
+        # recognizer did not report one. Diagnostic only.
+        self.last_confidence = None
 
     # ------------------------------------------------------------ public
 
@@ -317,11 +339,18 @@ class SpeechInput:
 
     # ------------------------------------------------------------ listener callbacks
 
-    def _on_results(self, texts):
+    def _on_results(self, texts, confidences=None):
         if not self._active:
             return
         self._active = False
-        _log("result: %s" % (texts[:1],))
+        if confidences:
+            try:
+                self.last_confidence = float(confidences[0])
+            except Exception:
+                self.last_confidence = None
+        else:
+            self.last_confidence = None
+        _log("result: %s (confidence %s)" % (texts[:1], self.last_confidence))
         if self._on_result:
             self._on_result(texts[0] if texts else "")
 

@@ -18,11 +18,19 @@
 #   CAMERA        — the flashlight (torch) is a camera feature.
 #   Alarms need no permission — they go through the Clock app.
 
+import re
+
 try:
     from jnius import autoclass
     _HAVE_JNIUS = True
 except Exception:
     _HAVE_JNIUS = False
+
+try:
+    import urllib.parse
+    _HAVE_URLLIB_PARSE = True
+except Exception:
+    _HAVE_URLLIB_PARSE = False
 
 try:
     from android.permissions import check_permission, request_permissions, Permission
@@ -135,6 +143,30 @@ def _permission_or_error(exc, action):
     return "I couldn't %s just now, sir." % action
 
 
+def permission_status():
+    """Dict of permission name -> True/False/None (None = cannot
+    check off-Android). Used by Settings so the user can see exactly
+    which permissions Jarvis has and which are still denied."""
+    names = ["RECORD_AUDIO", "READ_CONTACTS", "CALL_PHONE", "SEND_SMS",
+             "CAMERA", "POST_NOTIFICATIONS"]
+    return {n: (_has_permission(n) if _HAVE_PERMS else None) for n in names}
+
+
+def describe_permissions():
+    """One-line-per-permission status text for the Settings popup."""
+    status = permission_status()
+    lines = []
+    for name, ok in status.items():
+        if ok is None:
+            lines.append("%s: unknown (not on Android)" % name)
+        elif ok:
+            lines.append("%s: allowed" % name)
+        else:
+            lines.append("%s: DENIED — allow it in Settings > Apps > "
+                         "J.A.R.V.I.S. > Permissions" % name)
+    return "\n".join(lines)
+
+
 # ---------------------------------------------------------------- contacts
 
 def find_contacts(name):
@@ -178,40 +210,61 @@ def find_contacts(name):
     return results
 
 
-def _resolve_contact(name):
-    """Returns (display_name, number) for one contact, or a reply string
-    explaining why the name could not be resolved."""
+def resolve_contact_candidates(name):
+    """Look up a name in Contacts.
+
+    Returns (matches, problem): matches is a list of
+    (display_name, number) — empty when nobody matches — and problem
+    is a spoken reply string when the lookup itself failed (no
+    Contacts permission, not on Android), else None.
+
+    v3.0 — EXACT-CONTACT RULE: this function never picks a contact
+    on its own. The caller must check the list: exactly one match
+    means that contact; several matches with the same first name mean
+    Jarvis must list them and ask the user which one; zero matches
+    mean Jarvis says so clearly. Guessing between same-name contacts
+    is how calls go to the wrong person, so it is never done.
+    """
     if not _HAVE_JNIUS:
-        return None, _NOT_ANDROID
+        return [], _NOT_ANDROID
     if not _has_permission("READ_CONTACTS"):
         _ask_permission("READ_CONTACTS")
-        return None, ("I need the Contacts permission first, sir — I've "
-                      "asked for it, please allow it and ask me again.")
+        return [], ("I need the Contacts permission first, sir — I've "
+                    "asked for it, please allow it and ask me again.")
     try:
-        matches = find_contacts(name)
+        return find_contacts(name), None
     except Exception as exc:
-        return None, _permission_or_error(exc, "look up that contact")
+        return [], _permission_or_error(exc, "look up that contact")
+
+
+def _resolve_contact(name):
+    """Returns (display_name, number) for one contact, or a reply
+    string explaining why the name could not be resolved.
+
+    Only used when exactly one match is acceptable. For several
+    matches it returns the 'which one' question — the caller must
+    then wait for the user's pick instead of guessing."""
+    matches, problem = resolve_contact_candidates(name)
+    if problem:
+        return None, problem
     if not matches:
         return None, ("I couldn't find anyone called %s in your contacts, "
                       "sir." % name)
     if len(matches) > 1:
         listed = ", ".join("%s (%s)" % (n, num) for n, num in matches[:5])
-        return None, ("I found several matches for %s, sir: %s. "
+        return None, ("I found several people called %s, sir: %s. "
                       "Which one did you mean?" % (name, listed))
     return matches[0], None
 
 
 # ---------------------------------------------------------------- calls
 
-def call_contact(name):
-    """Call a contact by name. Direct dial when CALL_PHONE is granted,
-    otherwise opens the dialler with the number ready."""
+def call_number(display, number):
+    """Dial a number that has already been resolved to one exact
+    contact (no second lookup — the caller already asked the user
+    which same-name contact they meant, if there were several)."""
     if not _HAVE_JNIUS:
         return _NOT_ANDROID
-    contact, problem = _resolve_contact(name)
-    if problem:
-        return problem
-    display, number = contact
     number = number.replace(" ", "").replace("-", "")
     try:
         Intent = autoclass("android.content.Intent")
@@ -230,17 +283,24 @@ def call_contact(name):
         return _permission_or_error(exc, "place that call")
 
 
-# ---------------------------------------------------------------- texts
-
-def text_contact(name, message):
-    """Text a contact by name. Sends directly when SEND_SMS is granted,
-    otherwise opens the messaging app with the text pre-filled."""
-    if not _HAVE_JNIUS:
-        return _NOT_ANDROID
+def call_contact(name):
+    """Call a contact by name. Direct dial when CALL_PHONE is granted,
+    otherwise opens the dialler with the number ready."""
     contact, problem = _resolve_contact(name)
     if problem:
         return problem
     display, number = contact
+    return call_number(display, number)
+
+
+# ---------------------------------------------------------------- texts
+
+def text_number(display, number, message):
+    """Send a text to a number already resolved to one exact contact
+    (no second lookup). Sends directly when SEND_SMS is granted,
+    otherwise opens the messaging app with the text pre-filled."""
+    if not _HAVE_JNIUS:
+        return _NOT_ANDROID
     number = number.replace(" ", "").replace("-", "")
     if _has_permission("SEND_SMS"):
         try:
@@ -265,6 +325,102 @@ def text_contact(name, message):
                 "sir — just tap send." % display)
     except Exception as exc:
         return _permission_or_error(exc, "send that text")
+
+
+def text_contact(name, message):
+    """Text a contact by name. Sends directly when SEND_SMS is granted,
+    otherwise opens the messaging app with the text pre-filled."""
+    contact, problem = _resolve_contact(name)
+    if problem:
+        return problem
+    display, number = contact
+    return text_number(display, number, message)
+
+
+# ---------------------------------------------------------------- google lens
+# v3.0 — "Open Google Lens". Tries, in order: the standalone Lens
+# app, the Google app (Lens lives inside it as the camera icon),
+# then Lens on the web. Honest at every step: if an app is not
+# installed, Jarvis says so instead of pretending Lens opened.
+
+def open_google_lens():
+    """Open Google Lens, or the closest honest alternative.
+
+    Returns a reply string for Jarvis to speak."""
+    if not _HAVE_JNIUS:
+        return _NOT_ANDROID
+    try:
+        activity = _activity()
+        pm = activity.getPackageManager()
+        lens = pm.getLaunchIntentForPackage("com.google.ar.lens")
+        if lens is not None:
+            activity.startActivity(lens)
+            return "Opening Google Lens, sir."
+        google = pm.getLaunchIntentForPackage(
+            "com.google.android.googlequicksearchbox")
+        if google is not None:
+            activity.startActivity(google)
+            return ("Google Lens lives inside the Google app on this "
+                    "phone, sir — I've opened Google. Tap the camera "
+                    "icon to open Lens. The separate Lens app is not "
+                    "installed.")
+    except Exception:
+        pass
+    # Last resort: Lens on the web (lets the user upload a photo).
+    try:
+        Intent = autoclass("android.content.Intent")
+        Uri = autoclass("android.net.Uri")
+        activity = _activity()
+        intent = Intent(Intent.ACTION_VIEW,
+                        Uri.parse("https://lens.google.com/"))
+        activity.startActivity(intent)
+        return ("Google Lens isn't installed on this phone, sir, so "
+                "I've opened Lens on the web instead — you can upload "
+                "a photo there to search it.")
+    except Exception as exc:
+        return _permission_or_error(exc, "open Google Lens")
+
+
+# ---------------------------------------------------------------- whatsapp
+# OPTIONAL, pre-fill only (v3.0). Android does not let any app send a
+# WhatsApp message directly — only WhatsApp itself can send. So this
+# opens the WhatsApp chat with the message already typed, and the
+# USER taps send. The app never claims to have sent it.
+
+def open_whatsapp(name, message):
+    """Open a WhatsApp chat to a contact with the message pre-filled.
+
+    Returns a reply string. Honest limit: WhatsApp must be installed,
+    and the user taps send in WhatsApp — Jarvis cannot send it
+    directly, no matter what any other app claims."""
+    if not _HAVE_JNIUS:
+        return _NOT_ANDROID
+    contact, problem = _resolve_contact(name)
+    if problem:
+        return problem
+    display, number = contact
+    digits = re.sub(r"\D", "", number)
+    if not digits:
+        return "I found %s, sir, but there is no usable number to message." % display
+    text = message or ""
+    url = "https://wa.me/" + digits
+    if text:
+        if _HAVE_URLLIB_PARSE:
+            url += "?text=" + urllib.parse.quote(text)
+        else:
+            url += "?text=" + text.replace(" ", "%20")
+    try:
+        Intent = autoclass("android.content.Intent")
+        Uri = autoclass("android.net.Uri")
+        activity = _activity()
+        intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        activity.startActivity(intent)
+        return ("I've opened WhatsApp to %s with your message typed out, "
+                "sir — just tap send in WhatsApp. I can't send WhatsApp "
+                "messages directly; only WhatsApp itself can do that."
+                % display)
+    except Exception as exc:
+        return _permission_or_error(exc, "open WhatsApp")
 
 
 # ---------------------------------------------------------------- alarm
