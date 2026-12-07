@@ -31,7 +31,7 @@
 # standard p4a recipes.
 
 [app]
-p4a.branch = v2024.01.21
+android.build_tools_version = 35.0.0
 title = J.A.R.V.I.S.
 package.name = jarvis
 package.domain = org.jarvis
