@@ -18,7 +18,7 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-pip openjdk-17-jdk unzip zip autoconf libtool pkg-config zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo6
+          sudo apt-get install -y python3-pip openjdk-17-jdk unzip zip autoconf libtool pkg-config zlib1g-dev
           sudo apt-get install -y ant
       - name: Install Buildozer
         run: |
@@ -45,12 +45,17 @@ jobs:
           else
             echo "sdkmanager not found under $SDK - relying on pre-accepted license files"
           fi
+      - name: Install build-tools 35.0.0
+        run: |
+          SDK=$HOME/.buildozer/android/platform/android-sdk
+          SDKM=$(find "$SDK" -name sdkmanager -type f 2>/dev/null | head -1)
+          yes | "$SDKM" --sdk_root="$SDK" "build-tools;35.0.0"
       - name: Build APK
         run: buildozer android debug
       - name: Release APK
         uses: softprops/action-gh-release@v2
         with:
-                    tag_name: v3.0-${{ github.run_number }}
+          tag_name: v3.0-${{ github.run_number }}
           name: Jarvis Android v3.0
           files: bin/*.apk
         env:
