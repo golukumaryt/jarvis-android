@@ -57,11 +57,18 @@ jobs:
           yes | "$SDKM" --sdk_root="$SDK" "build-tools;38.0.0-rc1"
       - name: Patch p4a build-tools version to 35.0.0
         run: |
-          echo "Files containing 38.0.0rc1:"
-          grep -rl "38.0.0rc1" "$HOME/.buildozer" --include="*.py" | tee /tmp/p4a_patched_files.txt
+          P4A_DIR="$GITHUB_WORKSPACE/.buildozer/android/platform/python-for-android"
+          echo "Searching for 38.0.0rc1 in $P4A_DIR"
+          grep -rl "38.0.0rc1" "$P4A_DIR" --include="*.py" | tee /tmp/p4a_patched_files.txt
+          if [ ! -s /tmp/p4a_patched_files.txt ]; then echo "ERROR: no file containing 38.0.0rc1 found under $P4A_DIR"; exit 1; fi
           xargs -r sed -i 's/38.0.0rc1/35.0.0/g' < /tmp/p4a_patched_files.txt
           echo "Remaining 38.0.0rc1 in p4a sources:"
-          grep -rn "38.0.0rc1" "$HOME/.buildozer" --include="*.py" || echo "None - patch applied"
+          grep -rn "38.0.0rc1" "$P4A_DIR" --include="*.py" || echo "None - patch applied"
+          SDK="$HOME/.buildozer/android/platform/android-sdk"
+          echo "Linking build-tools 38.0.0-rc1 as 38.0.0rc1 for the aidl check:"
+          ls "$SDK/build-tools/"
+          ln -sfn "$SDK/build-tools/38.0.0-rc1" "$SDK/build-tools/38.0.0rc1"
+          ls -la "$SDK/build-tools/" | grep 38.0.0
       - name: Build APK
         run: buildozer android debug
       - name: Release APK
