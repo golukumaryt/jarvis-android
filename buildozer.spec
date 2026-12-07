@@ -31,6 +31,7 @@
 # standard p4a recipes.
 
 [app]
+p4a.branch = v2024.01.21
 title = J.A.R.V.I.S.
 package.name = jarvis
 package.domain = org.jarvis
